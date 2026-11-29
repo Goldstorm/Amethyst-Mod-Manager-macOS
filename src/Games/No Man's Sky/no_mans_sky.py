@@ -131,6 +131,11 @@ def _record_generated_settings(profile_dir: Path, settings: Path) -> None:
 
 
 def _restore_settings(profile_dir: Path, fallback: Path | None, log_fn) -> bool:
+    from Utils.deployment.missing_installation import archive_if_missing
+
+    if archive_if_missing(fallback, profile_dir / _SETTINGS_STATE,
+                          profile_dir / _SETTINGS_BACKUP):
+        return True
     state = _read_settings_state(profile_dir)
     if state is None:
         if (profile_dir / _SETTINGS_STATE).exists():
@@ -306,6 +311,24 @@ class NoMansSky(StandardCustomGame):
         # Built-in handler, not a user/Resources custom definition: no
         # "Edit custom game" or "Force update handler" actions.
         return False
+
+    _MOD_TREE_DIRS = frozenset({
+        "audio", "fonts", "globals", "input", "language", "materials",
+        "metadata", "models", "music", "pipelines", "scenes", "shaders",
+        "textures", "tpfsdict", "ui",
+    })
+
+    @property
+    def mod_staging_requires_subdir(self) -> bool:
+        return True
+
+    @property
+    def mod_staging_wrap_signals(self) -> tuple[set[str], set[str]]:
+        return (set(), {".exml", ".mbin", ".mxml", ".dds"})
+
+    @property
+    def mod_staging_wrap_dir_names(self) -> set[str]:
+        return set(self._MOD_TREE_DIRS)
 
     @property
     def launch_toggles(self) -> list[LaunchToggle]:

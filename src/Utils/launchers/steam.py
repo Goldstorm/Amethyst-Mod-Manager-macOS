@@ -7,6 +7,7 @@ No UI, no game-specific knowledge.
 from __future__ import annotations
 
 import collections
+import configparser
 import errno
 import fnmatch
 import os
@@ -98,7 +99,9 @@ def _own_process_in_steam_flatpak() -> bool:
         info = Path("/.flatpak-info")
         if not info.is_file():
             return False
-        return _STEAM_FLATPAK_ID in info.read_text(encoding="utf-8", errors="replace")
+        metadata = configparser.ConfigParser(interpolation=None)
+        metadata.read_string(info.read_text(encoding="utf-8", errors="replace"))
+        return metadata.get("Application", "name", fallback="") == _STEAM_FLATPAK_ID
     except Exception:
         return False
 
@@ -500,7 +503,11 @@ def find_steam_runtime_entry_point(proton_script: "Path") -> "Path | None":
     None when the tool declares no runtime or it isn't installed - the caller
     then keeps the bare Proton call.
     """
-    appid = _require_tool_appid(proton_script)
+    return find_steam_runtime_by_appid(_require_tool_appid(proton_script))
+
+
+def find_steam_runtime_by_appid(appid: str) -> Path | None:
+    """Locate an installed Steam Linux Runtime by its app ID."""
     if not appid:
         return None
     names: list[str] = []
@@ -522,6 +529,32 @@ def find_steam_runtime_entry_point(proton_script: "Path") -> "Path | None":
             if os.access(entry, os.X_OK):
                 return entry
     return None
+
+
+def native_steam_runtime_command(appid: str, command: list[str], *,
+                                 env: dict, cwd: Path) -> list[str]:
+    """Run a native game in its declared Steam Linux Runtime."""
+    if os.environ.get("AMM_STEAM_RUNTIME") == "0":
+        return list(command)
+    entry = find_steam_runtime_by_appid(appid)
+    if entry is None:
+        raise RuntimeError(
+            f"This native game requires Steam Linux Runtime (app ID {appid}). "
+            "Install it from Steam's Library > Tools, then try again. "
+            f"Steam install link: steam://install/{appid}")
+    runtime_path = _host_tool_path(entry.parent)
+    tool_paths = [p for p in env.get("STEAM_COMPAT_TOOL_PATHS", "").split(":") if p]
+    if runtime_path not in tool_paths:
+        tool_paths.append(runtime_path)
+    env["STEAM_COMPAT_TOOL_PATHS"] = ":".join(tool_paths)
+    base = wrap_nixos_command(
+        [_host_tool_path(entry), "--verb=waitforexitandrun", "--",
+         *[_host_tool_path(part) for part in command]], env=env)
+    if _in_flatpak_sandbox():
+        from Utils.flatpak.env import flatpak_forward_env_args
+        return ["flatpak-spawn", "--host", f"--directory={_host_tool_path(cwd)}",
+                *flatpak_forward_env_args(env), *base]
+    return base
 
 
 def _wrap_in_steam_runtime(cmd: list[str], proton_script: "Path",
@@ -648,6 +681,9 @@ def proton_run_command(
     waitforexitandrun) have no wine equivalent and are dropped - and there is
     no python interpreter in front of the command.
     """
+    from Utils.executables.logs import ENV_KEYS, apply_environment
+    apply_environment(env)
+
     # Directory flatpak-spawn's portal chdirs the host process into. Proton's
     # runinprefix (and bare wine) start the exe from this cwd, and Windows apps
     # that write files relative to their working directory (e.g.
@@ -746,7 +782,8 @@ def proton_run_command(
     # the sandbox's own interpreter (not our host resolver) - that's correct.
     # --filesystem=host so the sandbox can reach the staging/game/tool paths
     # that live outside Steam's own data dir.
-    overlay_env = []
+    overlay_env = [f"--env={key}={env[key]}" for key in ENV_KEYS
+                   if env is not None and key in env]
     if (env and env.get("LD_PRELOAD")
             and env.get("_AMM_STEAM_OVERLAY_PRELOAD") == env["LD_PRELOAD"]):
         for key in ("LD_PRELOAD", "ENABLE_VK_LAYER_VALVE_steam_overlay_1"):
@@ -1865,7 +1902,7 @@ def _scan_drives(file_names: list[str],
     Pass *stop_event* to allow an external caller (e.g. a closing dialog) to
     abort the walk early.
     """
-    import concurrent.futures
+    from concurrent.futures import ThreadPoolExecutor, as_completed
 
     # Map bare filename → declared parent sub-paths (lowercased), so a match
     # can be walked back up to the game root: a handler exe of
@@ -2056,9 +2093,9 @@ def _scan_drives(file_names: list[str],
     units.sort(key=_priority)
 
     found: Path | None = None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=16) as pool:
         futures = {pool.submit(_scan_subtree, u): u for u in units}
-        for future in concurrent.futures.as_completed(futures):
+        for future in as_completed(futures):
             result = future.result()
             if result is not None:
                 found = result

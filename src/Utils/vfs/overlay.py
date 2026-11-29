@@ -378,7 +378,8 @@ def _bubblewrap_namespace_status() -> tuple[bool, str]:
     invocation = _bubblewrap_invocation()
     if not invocation:
         return False, "bubblewrap or Flatpak host spawning is unavailable"
-    args = ["--die-with-parent", "--dev-bind", "/", "/", "--", "/bin/true"]
+    args = ["--die-with-parent", "--dev-bind", "/", "/", "--",
+            "/bin/sh", "-c", "exit 0"]
     location = "Flatpak host" if _inside_flatpak() else "native/AppImage host"
     try:
         probe = subprocess.run(
@@ -966,10 +967,12 @@ def effective_shadow_root(game) -> Path:
     resolved deployment. Keep manifest parsing and path validation here so a
     handler never has to trust a raw JSON path or reach into VFS internals.
     """
+    from Utils.deployment.missing_installation import current_recovery
+
     payload = _load_manifest(game)
     state = manifest_path(game).parent
     view, _view_data, _data_rel, *_rest = _validated_shadow_paths(
-        game, payload, state)
+        game, payload, state, use_recorded_roots=current_recovery.get() is not None)
     if not view.is_dir():
         raise RuntimeError(f"The profile VFS shadow view is missing: {view}")
     return view
@@ -1912,7 +1915,7 @@ def build_layers(
     def _probe_bind_launch() -> tuple[bool, str]:
         try:
             probe = subprocess.run(
-                wrap_command(game, ["/bin/true"]),
+                wrap_command(game, ["/bin/sh", "-c", "exit 0"]),
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

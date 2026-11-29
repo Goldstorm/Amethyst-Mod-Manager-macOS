@@ -160,6 +160,11 @@ def _record_generated_modsettings(profile_dir: Path, modsettings: Path) -> None:
 
 
 def _restore_modsettings(profile_dir: Path, fallback: Path | None, log_fn) -> bool:
+    from Utils.deployment.missing_installation import archive_if_missing
+
+    if archive_if_missing(fallback, profile_dir / _MODSETTINGS_STATE,
+                          profile_dir / _MODSETTINGS_BACKUP):
+        return True
     state = _read_modsettings_state(profile_dir)
     if state is None:
         if (profile_dir / _MODSETTINGS_STATE).exists():
@@ -312,6 +317,10 @@ class BaldursGate3(BaseGame):
     @property
     def preferred_launch_exe(self) -> str:
         return "bin/bg3" if self._runtime_mode == "native" else ""
+
+    @property
+    def native_steam_runtime_appid(self) -> str:
+        return "1628350" if self._runtime_mode == "native" else ""
 
     @property
     def steam_id(self) -> str:
@@ -565,6 +574,9 @@ class BaldursGate3(BaseGame):
         """Mods deploy into the Larian AppData Mods folder (prefix or native)."""
         root = self._larian_root()
         return root / _MODS_REL if root is not None else None
+
+    def get_instance_write_targets(self):
+        return [*super().get_instance_write_targets(), ("BG3 user data", self._larian_root())]
 
     def get_mod_staging_path(self) -> Path:
         if self._staging_path is not None:

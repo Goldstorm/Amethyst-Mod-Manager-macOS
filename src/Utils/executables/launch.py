@@ -46,6 +46,7 @@ from Utils.config_paths import (
 )
 from Utils.processes import game as game_process
 from Utils.processes import report as launch_report
+from Utils.executables import logs as launch_logs
 from Utils.wine.protontricks import strip_appimage_env
 from Utils.processes.sleep import inhibit_sleep
 from Utils.environment.xdg import spawn_watched
@@ -486,6 +487,16 @@ def save_deploy_before_launch(game, enabled: bool) -> None:
     _write_launch_mode_key(game, "__deploy_before_launch", bool(enabled))
 
 
+def load_capture_logs(game, exe_name: str | None = None) -> bool:
+    key = f"__capture_logs_{exe_name}" if exe_name else "__capture_logs"
+    return bool(_read_launch_mode_data(game).get(key, False))
+
+
+def save_capture_logs(game, enabled: bool, exe_name: str | None = None) -> None:
+    key = f"__capture_logs_{exe_name}" if exe_name else "__capture_logs"
+    _write_launch_mode_key(game, key, True if enabled else None)
+
+
 def load_launch_with_wayland(game) -> bool:
     """Whether the game's Play entry should request a Wayland backend."""
     entry = getattr(game, "_plugin_launcher_entry", None)
@@ -503,6 +514,8 @@ _LSFG_DEFAULTS = {
     "backend": "lsfg",
     "mako_dll_path": "",
     "mako_frame_generation": True,
+    "mako_frame_generation_model": "mako-fg",
+    "mako_fg_mode": "balanced",
     "mako_multiplier": 2,
     "mako_adaptive": True,
     "mako_target_fps": 60,
@@ -543,6 +556,12 @@ def _normalize_lsfg_settings(settings) -> dict:
         result[key] = value if isinstance(value, bool) else str(value).lower() \
             in ("1", "true", "yes", "on")
     result["backend"] = "mako" if raw.get("backend") == "mako" else "lsfg"
+    model = raw.get("mako_frame_generation_model")
+    if model in ("mako-fg", "lossless-scaling"):
+        result["mako_frame_generation_model"] = model
+    mode = raw.get("mako_fg_mode")
+    if mode in ("quality", "balanced", "performance", "extra-performance"):
+        result["mako_fg_mode"] = mode
     priority = raw.get("mako_real_frame_priority", "auto")
     if priority in ("auto", "low", "medium", "high", "very-high"):
         result["mako_real_frame_priority"] = priority
@@ -894,6 +913,7 @@ def parse_launch_options(opts: str, command: list,
     If ``%command%`` is present it is replaced by the actual *command* list
     (wrappers before it are prepended; tokens after it are appended).
     If ``%command%`` is absent the remaining tokens are appended as a suffix.
+    An existing Flatpak host portal stays outside the wrapped command.
 
     *split_fn* tokenises each side; pass ``split_preserving_backslash`` when the
     options carry Windows paths (jar launches) so backslashes aren't eaten.
@@ -901,6 +921,19 @@ def parse_launch_options(opts: str, command: list,
     opts = (opts or "").strip()
     if not opts:
         return {}, list(command)
+
+    if (len(command) >= 2
+            and Path(command[0]).name == "flatpak-spawn"
+            and command[1] == "--host"):
+        index = 2
+        while index < len(command) and command[index].startswith("--"):
+            token = command[index]
+            index += 1
+            if token == "--":
+                break
+        env_vars, wrapped = parse_launch_options(
+            opts, command[index:], split_fn=split_fn)
+        return env_vars, [*command[:index], *wrapped]
 
     env_vars: dict = {}
 
@@ -1387,6 +1420,16 @@ def _prepare_native_game_launch(game, exe_path: Path, env: dict,
     try:
         apply_lsfg_launch_setting(game, env, log_fn=log_fn)
         apply_mangohud_launch_setting(game, env, log_fn=log_fn)
+        runtime_appid = getattr(game, "native_steam_runtime_appid", "")
+        if runtime_appid:
+            from Utils.launchers.steam import native_steam_runtime_command
+            env.update(steam_compat_mounts(game, exe_path, env=env))
+            game_path = game.get_game_path()
+            if game_path is not None:
+                env["STEAM_COMPAT_INSTALL_PATH"] = str(game_path)
+            command = native_steam_runtime_command(
+                runtime_appid, command, env=env, cwd=exe_path.parent)
+            log_fn(f"Play: prepared native Steam Linux Runtime (app ID {runtime_appid}).")
         command = wrap_command(command, env, log_fn=log_fn)
     except (OSError, RuntimeError) as exc:
         log_fn(f"Play: {exc}")
@@ -1633,7 +1676,7 @@ def spawn_process_watched(cmd: list, *, env: "dict | None" = None,
     umu error) indistinguishable from a successful launch - the log ended at
     "launching …" and the Play button looked like it did nothing.
 
-    stderr goes to a temp *file* (not a pipe: a pipe would EPIPE the game if
+    stderr goes to a *file* (not a pipe: a pipe would EPIPE the game if
     our app exits first, and a full pipe buffer could block it); a daemon
     thread waits for the exit and logs the code plus a stderr tail. The exit
     line also fires on a normal quit hours later - that's fine, it confirms
@@ -1643,7 +1686,7 @@ def spawn_process_watched(cmd: list, *, env: "dict | None" = None,
     desktop-started Flatpak can inherit an anonymous stdin from its launcher;
     after ``flatpak-spawn --host`` GE-Proton10-33's Wine cold boot crashes in
     ``NtQueryInformationFile/get_std_handle`` (exit 245) before the game
-    starts. Use /dev/null for stdin/stdout and a NAMED temp file for stderr.
+    starts. Use /dev/null for stdin and named files for captured output.
     ``tempfile.TemporaryFile`` is an anonymous O_TMPFILE fd and triggers the
     same Wine bug. Verified against the GE-Proton10-33 coredumps.
     """
@@ -1652,6 +1695,10 @@ def spawn_process_watched(cmd: list, *, env: "dict | None" = None,
     import time
 
     errfile = None
+    try:
+        errfile = launch_logs.open_output()
+    except OSError as exc:
+        log_fn(f"{label}: could not capture launch output: {exc}")
     try:
         # Flatpak gives the app a private /tmp. A named file created there is
         # still effectively anonymous after flatpak-spawn hands its descriptor
@@ -1664,8 +1711,9 @@ def spawn_process_watched(cmd: list, *, env: "dict | None" = None,
             os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
         capture_dir = cache_base / "AmethystModManager"
         capture_dir.mkdir(parents=True, exist_ok=True)
-        errfile = tempfile.NamedTemporaryFile(
-            prefix="amm-launch-stderr-", dir=capture_dir)
+        if errfile is None:
+            errfile = tempfile.NamedTemporaryFile(
+                prefix="amm-launch-stderr-", dir=capture_dir)
     except Exception:
         # /dev/null remains a concrete standard handle. Do not fall back to
         # tempfile's private /tmp, which recreates the Wine crash above.
@@ -1681,7 +1729,8 @@ def spawn_process_watched(cmd: list, *, env: "dict | None" = None,
             env=env,
             cwd=str(cwd) if cwd is not None else None,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
+            stdout=(errfile if launch_logs.active() and errfile is not None
+                    else subprocess.DEVNULL),
             stderr=errfile if errfile is not None else subprocess.DEVNULL,
             start_new_session=True,
         )
@@ -2825,15 +2874,17 @@ def shutdown_prefix_wineserver(proton_script: Path, compat_data: Path,
         env = strip_appimage_env(os.environ.copy())
         pfx = Path(compat_data) / "pfx"
         env["WINEPREFIX"] = str(pfx if pfx.exists() else Path(compat_data))
-        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
-        subprocess.run(
-            [str(ws), "-k"],
-            env=env, timeout=15,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        if wait:
+        from Utils.launchers.nixos import wrap_nixos_command
+        commands = [
+            wrap_nixos_command([str(ws), option],
+                               env=env, forward_host=True, cwd=compat_data)
+            for option in (("-k", "-w") if wait else ("-k",))
+        ]
+        if commands[0][0] != "flatpak-spawn":
+            env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+        for command in commands:
             subprocess.run(
-                [str(bin_dir / "wineserver"), "-w"],
+                command,
                 env=env, timeout=15,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -3622,7 +3673,6 @@ WINEPREFIX + Proton's bin on PATH, ``wine start.exe <exe>``), with only two
     pfx = Path(compat_data) / "pfx"
     env = strip_appimage_env(os.environ.copy())
     env["WINEPREFIX"] = str(pfx if pfx.is_dir() else Path(compat_data))
-    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     # Same Xalia suppression as the Proton path - set before the saved/extra
     # overrides so a caller can still turn it back on.
     env["PROTON_DISABLE_XALIA"] = "1"
@@ -3646,7 +3696,15 @@ WINEPREFIX + Proton's bin on PATH, ``wine start.exe <exe>``), with only two
         from Utils.launchers.bottles_runtime import bottles_tool_command
         cmd = bottles_tool_command(env["WINEPREFIX"], cmd[1:], env,
                                    cwd=cwd or exe.parent)
-    cmd = wrap_tool_command(game, cmd, env, log_fn=log_fn, label=label)
+    else:
+        from Utils.launchers.nixos import wrap_nixos_command
+        cmd = wrap_nixos_command(cmd, env=env, forward_host=True,
+                                 cwd=cwd or exe.parent)
+    if (cmd[0] != "flatpak-spawn"
+            and "PATH" not in saved and "PATH" not in (extra_env or {})):
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    cmd = wrap_tool_command(game, cmd, env, log_fn=log_fn, label=label,
+                            cwd=cwd or exe.parent)
     log_fn(f"{label}: launching with plain Wine (winetricks-style): "
            f"{' '.join(cmd)}")
     cmd, env = game_process.prepare_spawn(cmd, env)
@@ -3970,6 +4028,10 @@ def launch_game(game, log_fn=_noop_log) -> None:
         effective_mode = "none"
         log_fn("Play: MangoHud is enabled - launching the game directly so "
                "its overlay environment reaches the game process.")
+    elif launch_logs.active() and mode != "none":
+        effective_mode = "none"
+        log_fn("Play: launching directly with the configured runner and prefix "
+               "to capture UMU and Proton logs.")
     elif launch_with_wayland and mode != "none":
         log_fn("Play: Launch with Wayland is enabled, but launcher routing "
                "takes precedence. Configure Wayland in the selected launcher "
@@ -4474,6 +4536,7 @@ def launch_exe_via_proton(
     if protected_game_launch and not _require_direct_steam_client(game, log_fn):
         return
     if (framework_launch
+            and not launch_logs.active()
             and not getattr(game, "vfs_launch_enabled", False)
             and not uses_stock_game(game)
             and launch_swapped_framework_via_steam(

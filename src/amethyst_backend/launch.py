@@ -49,7 +49,7 @@ def entry_launch_runner(entry, params, manager, check_cancelled=lambda: None):
         target = deployed[0] if deployed and "executable" not in params and entry["installed"] else None
         identity = {"id": entry["id"], "name": entry["name"], "provider_id": entry["provider_id"]}
         if target is not None:
-            identity.update(id=target[0].game_id, name=target[0].name, launcher_id=entry["id"])
+            identity.update(id=target[0].instance_id, name=target[0].name, launcher_id=entry["id"])
         launch = manager.reserve(identity, target[1].name if target else None)
         launch_id = launch["id"]
         if target is not None:
@@ -355,12 +355,14 @@ def launch_runner(
                     {"launch_id": launch_id, "profile": profile_dir.name})
 
             from Utils.executables.launch import launch_game
+            from Utils.executables.logs import capture
             from Utils.processes import game as game_process
             from Utils.processes import report as launch_report
-            with game_process.bind(session):
+            with game_process.bind(session), capture(
+                    game, label=game.name, log_fn=launch_log) as log:
                 with launch_report.report(failed) as report:
                     check_cancelled()
-                    launch_game(game, log_fn=launch_log)
+                    launch_game(game, log_fn=log)
                     report.finish()
 
             if failures:

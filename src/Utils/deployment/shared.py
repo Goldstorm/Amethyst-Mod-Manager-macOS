@@ -8,13 +8,13 @@ changes; the package façade re-exports everything here via `from ... import *`.
 
 from __future__ import annotations
 
-import concurrent.futures
 import errno
 import fnmatch as _fnmatch
 import os
 import shutil
 import threading
 import time as _time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager as _contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, auto
@@ -111,7 +111,7 @@ def _map_batched(fn, items: list, chunk: int = 2048) -> list:
     def _run(sl: list) -> list:
         return [fn(x) for x in sl]
 
-    with concurrent.futures.ThreadPoolExecutor(
+    with ThreadPoolExecutor(
             max_workers=min(workers, len(slices))) as pool:
         for part in pool.map(_run, slices):
             out.extend(part)
@@ -151,7 +151,7 @@ def _iter_map_batched(fn, items: list, chunk: int = 256, stop_on=None):
                 break
         return results
 
-    pool = concurrent.futures.ThreadPoolExecutor(
+    pool = ThreadPoolExecutor(
         max_workers=min(workers, len(slices))
     )
     try:
@@ -280,6 +280,9 @@ def cleanup_custom_deploy_dirs(
 
     Returns the number of files removed.
     """
+    from Utils.deployment.missing_installation import current_recovery
+
+    missing_installation = current_recovery.get()
     _log = _safe_log(log_fn)
 
     if profile_dir is None:
@@ -350,6 +353,8 @@ def cleanup_custom_deploy_dirs(
                 retry_entries.append(abs_str)
             continue
         target = Path(abs_str)
+        if missing_installation is not None and missing_installation.contains(target):
+            continue
         try:
             tgt_stat = os.lstat(abs_str)
         except FileNotFoundError:
@@ -592,8 +597,14 @@ def _restore_backup_dir(
 
     Returns the number of files restored.
     """
+    from Utils.deployment.missing_installation import current_recovery
+
+    missing_installation = current_recovery.get()
     _log = _safe_log(log_fn)
     if not backup_dir.is_dir():
+        return 0
+    if missing_installation is not None and missing_installation.contains(target_root):
+        missing_installation.archive(backup_dir)
         return 0
 
     tag = label if label is not None else f"{backup_dir.name}/"
@@ -629,6 +640,9 @@ def _restore_backup_dir(
             restore_failed = True
             continue
         try:
+            if missing_installation is not None and missing_installation.contains(orig):
+                missing_installation.archive(bak_src)
+                continue
             _move_crash_safe(bak_src, orig)
             restored += 1
             _log(f"  Restored {rel} from {tag}")
@@ -1420,7 +1434,7 @@ def _restore_from_log(
         return 0
 
     if safe_targets:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=_deploy_workers()) as pool:
+        with ThreadPoolExecutor(max_workers=_deploy_workers()) as pool:
             for n in pool.map(_unlink_one, safe_targets):
                 removed += n
 
