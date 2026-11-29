@@ -46,6 +46,27 @@ def _tmp_for(path: Path, *, suffix: str = ".tmp") -> Path:
 
 def rename_new(source: Path, destination: Path) -> None:
     import ctypes
+    import sys
+
+    if sys.platform == "darwin":
+        # macOS has no renameat2(); renamex_np(RENAME_EXCL) is its atomic
+        # "rename only if the destination does not exist".
+        import errno
+
+        rename = ctypes.CDLL(None, use_errno=True).renamex_np
+        rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        if rename(os.fsencode(source), os.fsencode(destination), 0x4):
+            error = ctypes.get_errno()
+            if error != errno.ENOTSUP:
+                raise OSError(error, os.strerror(error), str(destination))
+            # Volume without RENAME_EXCL support (not APFS/HFS+): best effort.
+            destination = Path(destination)
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST),
+                                      str(destination))
+            os.rename(source, destination)
+        return
 
     rename = ctypes.CDLL(None, use_errno=True).renameat2
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
