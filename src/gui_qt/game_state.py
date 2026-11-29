@@ -289,13 +289,6 @@ class GameState:
                 pending = self._pending_mod_refreshes.setdefault(str(profile), {})
                 pending.update((name, object()) for name in names)
 
-    def queue_mod_refresh(self, names):
-        profile = self.profile_dir()
-        if profile is not None:
-            with self._mod_refresh_lock:
-                pending = self._pending_mod_refreshes.setdefault(str(profile), {})
-                pending.update((name, object()) for name in names)
-
     def build_conflicts(self, log_fn=None, rescan_index: bool = False,
                         operation_hint: dict | None = None,
                         timing=None, progress_fn=None) -> "ConflictData":

@@ -178,35 +178,6 @@ class ModGrouping:
         groups[leader]["title"] = title.strip()
         return self._commit_group_edit(self._natural, groups)
 
-    def _sync_group_headers(self):
-        for header, members in self._group_headers.values():
-            header.enabled = any(e.enabled for e in members)
-
-    def create_cosmetic_group(self, names, title):
-        from uuid import uuid4
-        title = title.strip()
-        moving = grouping.expand_leaders(names, self._mod_groups)
-        entries = [e for e in self._natural if not e.is_group_header]
-        block = [e for e in entries if e.name in moving and not e.is_separator]
-        if not title or not block or any(e.locked for e in block):
-            return False
-        block_names = {e.name for e in block}
-        at = next(i for i, e in enumerate(entries) if e.name in block_names)
-        rest = [e for e in entries if e.name not in block_names]
-        rest[at:at] = block
-        groups = grouping.detach(self._mod_groups, moving)
-        leader = f"@group:{uuid4().hex}"
-        groups[leader] = {"title": title, "members": [e.name for e in block],
-                          "collapsed": True}
-        return self._commit_group_edit(rest, groups)
-
-    def rename_cosmetic_group(self, leader, title):
-        groups = deepcopy(self._mod_groups)
-        if not title.strip() or "title" not in groups.get(leader, {}):
-            return False
-        groups[leader]["title"] = title.strip()
-        return self._commit_group_edit(self._natural, groups)
-
     def change_group_leader(self, leader, new):
         return self._commit_group_edit(self._natural,
                                       grouping.promote(self._mod_groups, leader, new), moving=[new])
