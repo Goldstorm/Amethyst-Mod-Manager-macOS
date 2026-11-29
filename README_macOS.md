@@ -68,6 +68,13 @@ python3.13 -m venv .venv
 .venv/bin/pip install -r src/requirements.txt   # PySide6 + vendored deps
 ```
 
+With [uv](https://docs.astral.sh/uv/) instead (a uv-created venv has no `pip`):
+
+```bash
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python3 -r src/requirements.txt
+```
+
 ## 4. Build the native extensions
 
 Two extensions must sit in `src/` next to the packages. If the repo already
@@ -90,6 +97,25 @@ Both write their `.so` into `src/`.
 cd src
 ../.venv/bin/python3 run_qt.py        # or: ./run_qt.sh
 ```
+
+## 6. After updating
+
+Whenever you pull a new version of this branch (for example after an
+upstream release has been merged in), repeat two steps before running:
+
+```bash
+.venv/bin/pip install -r src/requirements.txt   # uv: uv pip install --python .venv/bin/python3 -r src/requirements.txt
+native/amethyst_filegraph/build.sh
+```
+
+- New releases add Python dependencies (v2.6.4 needs `rarfile`).
+- `src/amethyst_filegraph.abi3.so` is not tracked by git, so it is not
+  updated by a pull or a branch switch. An outdated build still loads, but
+  works with the previous version's deployment rules. Rebuild it every time
+  the sources under `native/amethyst_filegraph/` change, and again if you go
+  back to an older branch.
+- Back up `~/Library/Application Support/AmethystModManager/` before the
+  first launch of a new version; it may migrate its configuration.
 
 ## Notes
 

@@ -1,6 +1,12 @@
-git# Amethyst Mod Manager — CLAUDE.md
+# Amethyst Mod Manager — CLAUDE.md
 
 Amethyst Mod Manager is a Python/PySide6 mod manager for Bethesda, Obsidian, and other games. Originally Linux-only, now being ported to macOS.
+
+This repository is the macOS fork (`Goldstorm/Amethyst-Mod-Manager-macOS`) of
+`ChrisDKN/Amethyst-Mod-Manager`, currently based on upstream **v2.6.4**.
+Before merging upstream or resolving a merge conflict, read
+`.github/MERGE.md`. The fork has no CI/CD: `.github/workflows/` is deleted on
+purpose.
 
 ## Project Structure
 
@@ -45,6 +51,21 @@ cd src
 ```
 Produces `loot.cpython-3XX-*.so` in the project root. On macOS this produces `loot.cpython-313-darwin.so`.
 
+### Rebuild the filegraph extension
+```bash
+native/amethyst_filegraph/build.sh
+```
+Writes `src/amethyst_filegraph.abi3.so`. The file is git-ignored and shared by
+all branches, and a stale build loads without error while `API_VERSION` is
+unchanged - rebuild it after every upstream merge and after switching between
+branches based on different upstream versions.
+
+### After pulling or merging
+```bash
+uv pip install --python .venv/bin/python3 -r src/requirements.txt   # or .venv/bin/pip install -r ...
+native/amethyst_filegraph/build.sh
+```
+
 ## macOS Port (Phase 0 — Complete)
 
 The following files were modified for macOS compatibility (paths reflect the
@@ -60,6 +81,8 @@ post-refactor `src/Utils/` subpackage layout):
 | `Utils/flatpak/i386.py` | No-op on macOS |
 | `Utils/ui/portal.py` | Skip portal/zenity on macOS, use Qt file dialog directly |
 | `LOOT/rebuild_libloot.sh` | Platform-aware wheel pattern matching (`*macosx*.whl` vs `*linux*.whl`) |
+| `Utils/atomic_write.py` | `rename_new()` darwin branch: `renamex_np(RENAME_EXCL)` instead of Linux `renameat2` (exclusive rename used when a generated LOD output folder becomes a new staging mod) |
+| `Utils/processes/game.py` | `_darwin_matching_pids()` - `ps -E` scan (macOS has no `/proc`) |
 
 ## macOS Port (Phase 1 — Wizard Tool Launch via CrossOver/Wine)
 
@@ -102,7 +125,13 @@ Architecture (`Utils/executables/launch.py`):
   xEdit/CK read; both 64-bit and Wow6432Node views are written).
 - **Cleanup**: `shutdown_prefix_wineserver()` finds CrossOver's
   `bin/wineserver` via `find_wineserver_for_wine()` (raw wine lives in
-  `lib/wine/x86_64-unix/` with the server in the build's `bin/`).
+  `lib/wine/x86_64-unix/` with the server in the build's `bin/`). Both the
+  `-k` and the `-w` (wait) call are built from that resolved path.
+- **LOD output** (xLODGen/DynDOLOD, since the upstream v2.6.4 merge): the tool writes
+  straight into a new mod folder in staging
+  (`Utils/bethesda/lod_run.output_mod_name()`), on every platform. The old
+  `lod-runs` work directory - and the macOS branch that placed it under
+  Application Support - no longer exists.
 
 Notes:
 - CrossOver 26.x bundle layout: `Contents/SharedSupport/CrossOver/{bin,lib}`;
