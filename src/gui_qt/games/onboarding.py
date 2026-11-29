@@ -40,7 +40,7 @@ from Utils.environment.xdg import open_url
 from amethyst_plugins.icons import icon_path
 
 _WIKI_URL = "https://github.com/ChrisDKN/Amethyst-Mod-Manager/wiki"
-_MACOS_GUIDE_URL = "https://github.com/ChrisDKN/Amethyst-Mod-Manager/blob/main/README_macOS.md"
+_MACOS_GUIDE_URL = "https://github.com/Goldstorm/Amethyst-Mod-Manager-macOS/blob/HEAD/README_macOS.md"
 _TOTAL_PAGES = 3
 
 
