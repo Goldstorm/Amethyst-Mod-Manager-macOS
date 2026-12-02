@@ -42,6 +42,7 @@ subdir('wabbajack')
 py.install_sources(
   '__init__.py',
   '_crossover_finder_selftest.py',
+  '_macos_url_handler_selftest.py',
   '_wine_prefix_finder_selftest.py',
   '_wine_runner_selftest.py',
   'app_log.py',
@@ -53,6 +54,7 @@ py.install_sources(
   'hardlink_check.py',
   'json_limits.py',
   'memory_cache.py',
+  'macos_url_handler.py',
   'operations.py',
   'proton_compat.py',
   'wine_prefix_finder.py',

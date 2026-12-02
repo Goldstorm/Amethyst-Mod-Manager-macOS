@@ -213,6 +213,13 @@ Key files:
   first (display name + `(FEX)`/`(Rosetta)`), the no-runner message is
   NotProton-first, and the game-prefix checkbox help states the
   owning-runner rule.
+- `Utils/macos_url_handler.py` — custom URL schemes are registered through a
+  small LaunchServices applet at
+  `~/Library/Application Support/AmethystModManager/Amethyst Mod Manager.app`;
+  its launcher forwards Apple Events to the current `run_qt.py` using the
+  registering Python executable and PATH. NXM, Gale, ror2mm, Wabbajack,
+  MODL and plugin scheme registration must bypass XDG on darwin, as must the
+  NXM portal-handler repair.
 
 Rules:
 - **Never mix wine arch with prefix arch**: game-prefix mode always uses

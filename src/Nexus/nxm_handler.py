@@ -663,6 +663,8 @@ class NxmHandler:
     @classmethod
     def repair_portal_handler(cls) -> None:
         """Clear conflicting portal choices after claiming the NXM handler."""
+        if sys.platform == "darwin":
+            return
         base = cls._host_cmd(Path("/.flatpak-info").exists(), "flatpak")
         if base is None:
             return
@@ -715,6 +717,10 @@ class NxmHandler:
         XDG default; only a mismatch needs the destructive scrub and several
         desktop-helper subprocesses.
         """
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            return macos_url_handler.registration_is_current("nxm")
+
         try:
             expected = cls._desktop_contents()
             desktop_path = cls._desktop_path()
@@ -852,6 +858,10 @@ class NxmHandler:
         Returns True on success, False if it could not be registered
         (e.g. xdg-mime not available).
         """
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            return macos_url_handler.register("nxm", nxm_log)
+
         previous = {}
         for path in cls._mimeapps_paths():
             try:
@@ -982,11 +992,18 @@ class NxmHandler:
         Remove the .desktop file(s) from *every* install variant
         (flatpak + non-flatpak) and clear the xdg-mime default, best-effort.
         """
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            macos_url_handler.unregister("nxm", nxm_log)
+            return
         cls._scrub_all()
 
     @classmethod
     def is_registered(cls) -> bool:
         """Check whether our .desktop file exists."""
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            return macos_url_handler.is_registered("nxm")
         return cls._desktop_path().is_file()
 
 

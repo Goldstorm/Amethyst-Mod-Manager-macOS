@@ -235,6 +235,10 @@ class Ror2mmHandler:
 
         Returns True when at least one desktop entry was written.
         """
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            return macos_url_handler.register(cls._SCHEME, _handler_log)
+
         import os
         import subprocess
 
@@ -378,6 +382,10 @@ class Ror2mmHandler:
     @classmethod
     def registration_is_current(cls) -> bool:
         """Return whether ror2mm already resolves to this running install."""
+        if sys.platform == "darwin":
+            from Utils import macos_url_handler
+            return macos_url_handler.registration_is_current(cls._SCHEME)
+
         import subprocess
 
         from Nexus.nxm_handler import NxmHandler

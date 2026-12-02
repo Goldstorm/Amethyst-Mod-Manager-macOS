@@ -84,6 +84,11 @@ def handler(scheme):
 
         @classmethod
         def register(cls):
+            if sys.platform == "darwin":
+                from Utils import macos_url_handler
+                from Nexus.nxm_handler import nxm_log
+                return macos_url_handler.register(cls._SCHEME, nxm_log)
+
             from Nexus.nxm_handler import NxmHandler
             from Utils.environment.xdg import run_host_tool
             written = False
@@ -105,6 +110,12 @@ def handler(scheme):
 
         @classmethod
         def unregister(cls):
+            if sys.platform == "darwin":
+                from Utils import macos_url_handler
+                from Nexus.nxm_handler import nxm_log
+                macos_url_handler.unregister(cls._SCHEME, nxm_log)
+                return
+
             from Nexus.nxm_handler import NxmHandler
             for path in NxmHandler._mimeapps_paths():
                 if not path.is_file():

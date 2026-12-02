@@ -29,4 +29,5 @@ src/appimage/dist/
 *.DS_Store
 PLAN.md
 .idea/
+.junie/
 result

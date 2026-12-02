@@ -117,6 +117,16 @@ native/amethyst_filegraph/build.sh
 - Back up `~/Library/Application Support/AmethystModManager/` before the
   first launch of a new version; it may migrate its configuration.
 
+Clickable Nexus **Mod Manager Download** links and other supported custom
+mod links (`gale://`, `ror2mm://`, `wabbajack://`, `modl://`, and plugin
+schemes) are registered with macOS LaunchServices when Amethyst starts. After
+updating the source checkout or switching Python environments, restart
+Amethyst once so it refreshes the registration. The helper applet is created
+at `~/Library/Application Support/AmethystModManager/Amethyst Mod Manager.app`;
+it forwards the clicked URL to the current `run_qt.py`, either through the
+running instance or by starting it. macOS may attribute first-use privacy
+prompts to this helper applet.
+
 ## Notes
 
 - Config & data live in `~/Library/Application Support/AmethystModManager/`;

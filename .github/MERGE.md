@@ -60,6 +60,7 @@ breaks the macOS build. (All paths relative to `src/`.)
 | `Utils/crossover_finder.py` | Entire file — CrossOver app/bottle discovery, raw-wine (`lib/wine/x86_64-unix/wine`) vs wrapper wine, `app_for_bottle()` build matching |
 | `Utils/wine_runner.py`, `Utils/wine_prefix_finder.py`, `Utils/proton_compat.py` | macOS runner/prefix support (NotProton → CrossOver → system Wine) |
 | `Utils/_crossover_finder_selftest.py`, `_wine_runner_selftest.py`, `_wine_prefix_finder_selftest.py`, `_notproton_finder_selftest.py` | Entire files — the fork's own selftests |
+| `Utils/macos_url_handler.py`, `_macos_url_handler_selftest.py` | LaunchServices URL-scheme applet and its macOS selftest; source and installed-runner paths are embedded in the helper launcher |
 | `Utils/meson.build` | The fork's extra source entries |
 | `Utils/config_paths.py` | `import sys` + `_is_macos()` / `_macos_config_base()` (`~/Library/Application Support/AmethystModManager/`) |
 | `Utils/environment/xdg.py` | `open` instead of `xdg-open`, macOS downloads dir |
@@ -89,8 +90,8 @@ Outside `src/`:
 | `.gitignore` | `*.DS_Store`, `PLAN.md`, `.idea/` |
 
 **Inventory invariant.** `git diff --name-only <upstream tag> HEAD` is the
-complete list of files the fork owns or has touched (50 files after the
-v2.6.4 merge). Capture it before a merge (`git diff --name-only <old tag>
+complete list of files the fork owns or has touched (52 files after the
+v2.6.4 merge and macOS URL-handler addition). Capture it before a merge (`git diff --name-only <old tag>
 HEAD`) and compare after: a file may only leave the list when it was
 deliberately returned to upstream content, and only join it when new upstream
 code needed a macOS adaptation. Anything else is a lost or accidental change.
@@ -174,6 +175,7 @@ python3 -m Utils._crossover_finder_selftest     # 23 tests, macOS
 python3 -m Utils._wine_runner_selftest          # 29 tests, macOS
 python3 -m Utils._wine_prefix_finder_selftest   # 26 tests, macOS
 python3 -m Utils._notproton_finder_selftest     # NotProton discovery, macOS
+python3 -m Utils._macos_url_handler_selftest    # LaunchServices URL applet, macOS
 python3 -m Utils.bsa._selftest
 python3 -m Utils.npc._selftest
 python3 -m Utils.ba2._selftest
@@ -287,6 +289,13 @@ without owner approval):
   macOS (`AttributeError` at call time, not at import). Import smoke tests do
   not catch this kind of problem; read the upstream diff for `ctypes`,
   `/proc`, `os.sync`-style calls.
+- **Custom URL schemes on macOS use LaunchServices, not XDG.** The fork-owned
+  `Utils/macos_url_handler.py` builds `~/Library/Application Support/AmethystModManager/Amethyst Mod Manager.app`
+  and claims the active NXM, Gale, ror2mm, Wabbajack, MODL and plugin schemes.
+  It forwards Apple Events to the current source checkout's `run_qt.py`; keep
+  the darwin guards in all protocol registration methods and the NXM portal
+  repair path. Its launcher captures the current Python executable and PATH,
+  so restart Amethyst after switching checkouts or environments to refresh it.
 - **First run after a merge may migrate config.** Back up
   `~/Library/Application Support/AmethystModManager/` before launching a
   newly merged build against real data.
