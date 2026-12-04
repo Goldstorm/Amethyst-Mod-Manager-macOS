@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -10,12 +13,38 @@ def process_identity(pid: int) -> str | None:
     try:
         fields = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()
         return None if fields[0] == 'Z' else fields[19]
-    except (FileNotFoundError, ProcessLookupError):
-        return None
+    except OSError:
+        pass
+    if sys.platform == 'darwin':
+        # macOS has no /proc; ps lstart is stable for the life of a process.
+        try:
+            out = subprocess.check_output(
+                ['ps', '-p', str(pid), '-o', 'lstart='],
+                text=True, timeout=5).strip()
+            return out or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
 
 
 def boot_identity() -> str:
-    return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    except OSError:
+        pass
+    if sys.platform == 'darwin':
+        # macOS has no /proc; the kernel boot time changes on every reboot.
+        try:
+            out = subprocess.check_output(
+                ['sysctl', '-n', 'kern.boottime'],
+                text=True, timeout=5)
+            match = re.search(r'sec = (\d+)', out)
+            if match:
+                return f'macos-{match.group(1)}'
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # Fail closed: a value that can never match a stored record.
+    return f'unavailable-{os.getpid()}-{time.time_ns()}'
 
 
 def save_launch(directory: Path, launch_id: str, game, resources, identity) -> Path:
